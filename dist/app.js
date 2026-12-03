@@ -41,7 +41,8 @@ try {
   report("Saved data could not be read. An empty archive is available.");
 }
 const browserArchive = state;
-let cloudStatus = newUserPreview ? "preview" : location.protocol === "file:" ? "local" : "loading";
+const localOnly = location.protocol === "file:" || location.hostname.endsWith(".github.io");
+let cloudStatus = newUserPreview ? "preview" : localOnly ? "local" : "loading";
 let revision = 0;
 let profileData = { name: "", bio: "", avatar: "" };
 let saving = false;
