@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A fantasy-inspired archive for your original characters.">
+<title>The Character Codex</title>
+<script>
+  if (new URLSearchParams(location.search).get("preview") === "new-user") {
+    document.documentElement.dataset.preview = "new-user";
+  }
+  try {
+    if (!document.documentElement.dataset.preview && localStorage.getItem("character-codex-theme") === "dark") {
+      document.documentElement.dataset.theme = "dark";
+    }
+  } catch {}
+</script>
+<link rel="stylesheet" href="styles.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="#characters"><img class="wordmark" src="assets/codex-wordmark.webp" width="520" height="173" alt="The Character Codex"></a>
+    <nav aria-label="Main navigation"><a href="#characters" id="nav-characters">Characters</a><a href="#creations" id="nav-creations">User-Creations</a></nav>
+    <a class="workspace" href="#workspace"><span class="workspace-avatar" aria-hidden="true"><span id="workspace-initial">G</span><img id="workspace-avatar" alt="" hidden></span><span id="workspace-name" class="workspace-name">Guest workspace</span></a>
+  </div>
+</header>
+<aside id="new-user-banner" class="preview-banner" hidden>
+  <span><strong>New user preview</strong> · Changes reset when you reload or close this tab.</span>
+  <a class="button" href="?#workspace">Exit preview</a>
+</aside>
+<main id="app"></main>
+<footer><img class="wordmark" src="assets/codex-wordmark.webp" width="520" height="173" alt="The Character Codex"></footer>
+<div id="status" role="status" aria-live="polite"></div>
+<template id="archive">
+  <section class="hero">
+    <h1 class="hero-heading"><img src="assets/codex-emblem.webp" width="1050" height="700" alt="The Character Codex"></h1>
+    <div class="hero-text"><p class="eyebrow">Your original character archive</p><p>Collect your characters, chronicle their stories, and keep your worlds connected.</p><div class="hero-actions">
+      <button class="primary" data-action="new">＋ New character</button>
+      <span id="first-character-prompt" class="first-character-prompt" hidden><span class="prompt-arrow" aria-hidden="true">←</span> Create your first character</span>
+    </div></div>
+  </section>
+  <section class="collection" aria-labelledby="collection-title">
+    <div class="section-heading"><h2 id="collection-title">Characters</h2><span id="count" class="count" aria-live="polite"></span></div>
+    <div class="toolbar">
+      <label class="search"><span aria-hidden="true">⌕</span><input id="query" type="search" aria-label="Search characters" placeholder="Search characters…"></label>
+      <select id="race-filter" aria-label="Filter by race"></select>
+      <select id="sort" aria-label="Sort characters"><option value="recent">Recently updated</option><option value="az">Name A–Z</option><option value="za">Name Z–A</option></select>
+    </div>
+    <div id="results" class="grid"></div>
+  </section>
+</template>
+</body>
+</html>

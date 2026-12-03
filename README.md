@@ -11,6 +11,8 @@ The Character Codex is a web prototype for documenting original characters (OCs)
 - Define reusable races, attributes, and attribute categories in **User-Creations**.
 - Switch between light and dark mode and export your archive.
 
-## Project status
+## Run locally
 
-The working prototype is hosted separately. This repository currently serves as the project overview.
+Open `dist/index.html` in a browser to use the prototype with browser-local storage.
+
+The hosted version uses a Worker backed by a database and object storage. The Worker source and database migrations are included. To compile the Worker bundle, run `node worker/build.mjs` from the repository root.
