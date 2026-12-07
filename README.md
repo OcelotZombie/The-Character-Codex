@@ -9,7 +9,8 @@ The Character Codex is a web prototype for documenting original characters (OCs)
 - Link relationships to characters in your archive or enter a name manually for someone without a profile.
 - Record alternate forms in the character editor’s **Transformations** tab, with a name and optional description for each form.
 - Define reusable races, attributes, and attribute categories in **User-Creations**.
-- Switch between light and dark mode and export your archive.
+- Create timelines and worlds, assign characters to them, and filter or collapse groups on the Characters page.
+- Switch between light and dark mode and export your archive. Signed-in users of the hosted version can restore a JSON backup from their profile.
 
 ## Run locally
 

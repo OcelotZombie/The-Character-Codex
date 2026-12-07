@@ -9,6 +9,7 @@ const starterAttributeId = "echo";
 const initial = {
   characters: [],
   races: [],
+  worlds: [],
   categories: [{ id: "powers", name: "Powers" }, { id: "equipment", name: "Equipment" }],
   attributes: []
 };
@@ -41,12 +42,12 @@ try {
   report("Saved data could not be read. An empty archive is available.");
 }
 const browserArchive = state;
-const localOnly = location.protocol === "file:" || location.hostname.endsWith(".github.io");
-let cloudStatus = newUserPreview ? "preview" : localOnly ? "local" : "loading";
+let cloudStatus = newUserPreview ? "preview" : (location.protocol === "file:" || location.hostname.endsWith(".github.io")) ? "local" : "loading";
 let revision = 0;
 let profileData = { name: "", bio: "", avatar: "" };
 let saving = false;
-let filters = { query: "", race: "", sort: "recent" };
+let filters = { query: "", race: "", world: "", sort: "recent" };
+const collapsedWorlds = new Set();
 
 function report(message) {
   clearTimeout(toastTimer);
@@ -226,12 +227,28 @@ function validImageFallbacks() {
     if (image.complete && image.naturalWidth === 0) image.remove();
   }
 }
+function archiveWorlds() {
+  return [...(state.worlds ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function worldOptions(worlds) {
+  return worlds.map(world => `<option value="${e(world.id)}">${e(world.name)}</option>`).join("");
+}
+
 function list() {
   app.append(document.querySelector("#archive").content.cloneNode(true));
   app.querySelector("#first-character-prompt").hidden = state.characters.length > 0;
   const query = document.querySelector("#query");
   const race = document.querySelector("#race-filter");
+  const world = document.querySelector("#world-filter");
   const sort = document.querySelector("#sort");
+  const results = document.querySelector("#results");
+  const worlds = archiveWorlds();
+  const worldIds = new Set(worlds.map(entry => entry.id));
+  const groups = [...worlds, { id: "", name: "Unassigned" }];
+  const groupId = character => worldIds.has(character.worldId) ? character.worldId : "";
+  world.innerHTML = '<option value="">All timelines/worlds</option><option value="unassigned">Unassigned</option>' + worldOptions(worlds);
+  world.value = filters.world === "unassigned" || worldIds.has(filters.world) ? filters.world : "";
   const races = [...new Set(state.characters.flatMap(characterRaces))].sort((a,b) => a.localeCompare(b));
   race.innerHTML = '<option value="">All races</option>' + races.map(name => '<option>' + e(name) + '</option>').join("");
   if (!races.includes(filters.race)) filters.race = "";
@@ -239,10 +256,11 @@ function list() {
   race.value = filters.race;
   sort.value = filters.sort;
   function update() {
-    filters = { query: query.value, race: race.value, sort: sort.value };
+    filters = { query: query.value, race: race.value, world: world.value, sort: sort.value };
     const term = filters.query.trim().toLocaleLowerCase();
     const matches = state.characters.filter(c =>
       (!filters.race || characterRaces(c).includes(filters.race)) &&
+      (!filters.world || (groupId(c) || "unassigned") === filters.world) &&
       [c.name, ...characterAliases(c), ...characterRaces(c), c.bio, ...state.attributes.filter(a => c.attributes.includes(a.id)).map(a => a.name)]
         .some(value => value.toLocaleLowerCase().includes(term))
     );
@@ -252,20 +270,44 @@ function list() {
       return b.updated - a.updated;
     });
     document.querySelector("#count").textContent = matches.length + (matches.length === 1 ? " character" : " characters");
-    document.querySelector("#results").innerHTML = matches.length ? matches.map(c => `
+    const cards = characters => characters.map(c => `
       <article class="card">${portrait(c)}<div class="card-body"><h3>${e(c.name)}</h3>
       <p class="meta">${e([characterRaces(c).join(", ") || "Race unspecified", c.age !== "" ? "Age: " + c.age : "Age unspecified"].join(" · "))}</p>
-      <div class="card-actions"><a class="button" href="${charLink(c.id)}" aria-label="View full profile for ${e(c.name)}">View full profile</a>${deleteButton("character", c)}</div></div></article>`).join("") :
+      <div class="card-actions"><a class="button" href="${charLink(c.id)}" aria-label="View full profile for ${e(c.name)}">View full profile</a>${deleteButton("character", c)}</div></div></article>`).join("");
+    if (matches.length && worlds.length) {
+      const grouped = new Map();
+      for (const character of matches) {
+        const id = groupId(character);
+        if (!grouped.has(id)) grouped.set(id, []);
+        grouped.get(id).push(character);
+      }
+      results.innerHTML = groups.map(group => {
+        const members = grouped.get(group.id);
+        if (!members) return "";
+        return `<details class="panel world-group" data-world-group="${e(group.id)}"${collapsedWorlds.has(group.id) ? "" : " open"}>
+          <summary><h3>${e(group.name)}</h3> <span class="count">${members.length}</span></summary>
+          <div class="grid">${cards(members)}</div></details>`;
+      }).join("");
+    } else {
+      results.innerHTML = matches.length ? `<div class="grid">${cards(matches)}</div>` :
       '<div class="panel empty">' + (state.characters.length ? '<p>No characters match your filters.</p><button data-action="clear">Clear filters</button>' :
       '<p>Your archive is empty.</p><button class="primary" data-action="new">Create a character</button>') + '</div>';
+    }
     validImageFallbacks();
   }
   query.addEventListener("input", update);
   race.addEventListener("change", update);
   sort.addEventListener("change", update);
-  document.querySelector("#results").addEventListener("click", event => {
+  world.addEventListener("change", update);
+  results.addEventListener("toggle", event => {
+    const id = event.target.dataset.worldGroup;
+    if (id === undefined) return;
+    if (event.target.open) collapsedWorlds.delete(id);
+    else collapsedWorlds.add(id);
+  }, true);
+  results.addEventListener("click", event => {
     if (event.target.dataset.action !== "clear") return;
-    query.value = race.value = "";
+    query.value = race.value = world.value = "";
     update();
     query.focus();
   });
@@ -294,12 +336,17 @@ function photoGallery(character, editable = false) {
   }).join("") + '</div>';
 }
 function profile(c) {
-  const attributes = state.attributes.filter(a => c.attributes.includes(a.id));
+  const categories = new Map(state.categories.map(category => [category.id, category.name]));
+  const categoryLabel = attribute => categories.get(attribute.category) || "Uncategorized";
+  const attributes = state.attributes.filter(a => c.attributes.includes(a.id))
+    .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b)));
   const relationships = [...(c.relationships || [])].sort((a, b) =>
     a.relation.localeCompare(b.relation, undefined, { sensitivity: "base" }) || a.name.localeCompare(b.name));
   const races = characterRaces(c);
   const raceDetails = races.map(name => state.races.find(r => r.name === name)).filter(r => r?.description);
+  const world = archiveWorlds().find(entry => entry.id === c.worldId);
   const facts = [[races.length > 1 ? "Races" : "Race", races.join(", ")], ["Age", c.age], ["Birthday", c.birthday]];
+  if (world) facts.push(["Timeline/World", world.name]);
   app.innerHTML = pageTitle(c.name) + `<div class="profile"><aside class="panel">${portrait(c)}
     ${characterAliases(c).length ? `<dl class="profile-aliases"><dt>Also known as</dt><dd><ul>
       ${characterAliases(c).map(alias => `<li>${e(alias)}</li>`).join("")}</ul></dd></dl>` : ""}
@@ -318,7 +365,7 @@ function profile(c) {
       return `<div class="event"><strong>${name}</strong><p>${e(r.relation)}</p></div>`;
     }).join("")}</div>` : empty("No relationships added.")}</details>
     <details class="panel profile-disclosure" open><summary><h2>Other info</h2></summary>${attributes.length ? attributes.map(a => `<div class="event"><strong>${e(a.name)}</strong>
-      <small> · ${e(state.categories.find(category => category.id === a.category)?.name || "Uncategorized")}</small><p>${e(a.description)}</p></div>`).join("") : empty("No custom attributes attached.")}</details>
+      <small> · ${e(categoryLabel(a))}</small><p>${e(a.description)}</p></div>`).join("") : empty("No custom attributes attached.")}</details>
     <details class="panel profile-disclosure" open><summary><h2>Transformations</h2></summary>
       ${c.transformations?.length ? c.transformations.map(form => `<div class="event"><strong>${e(form.name)}</strong>
         ${form.description ? `<p>${e(form.description)}</p>` : ""}</div>`).join("") : empty("No transformations added.")}</details></div></div>`;
@@ -601,6 +648,7 @@ function editor(existing) {
   draft.galleryCaptions = draft.gallery.map((_, i) => draft.galleryCaptions?.[i] || "");
   const back = existing ? charLink(existing.id) : "#characters";
   const submitText = existing ? "Save character" : "Create character";
+  const worlds = archiveWorlds();
   const assignedRaces = characterRaces(draft);
   const availableRaces = [...new Set([...raceNames(), ...assignedRaces])].sort((a, b) => a.localeCompare(b));
   const categoryIds = new Set(state.categories.map(category => category.id));
@@ -628,6 +676,8 @@ function editor(existing) {
         </details>
         <small id="race-help">Add race options in User-Creations.</small></div>${input("Age", "age", 'maxlength="100"')}
       ${input("Birthday", "birthday", 'placeholder="Date or in-world calendar" maxlength="80"')}
+      <label>Timeline/World<select name="worldId"><option value="">Unassigned</option>${worldOptions(worlds)}</select>
+        ${worlds.length ? "" : "<small>Add timelines/worlds in User-Creations.</small>"}</label>
       <label class="full">Biography<textarea name="bio" rows="6" maxlength="40000">${e(draft.bio)}</textarea></label></div></section>
     <section class="panel"><h2>Images</h2><div class="fields">
       <label>Character portrait<input type="file" id="portrait-file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
@@ -640,15 +690,16 @@ function editor(existing) {
         ${group.items.map(a => `<label class="attribute-option"><input type="checkbox" name="attribute" value="${e(a.id)}"${draft.attributes.includes(a.id) ? " checked" : ""}> <span>${e(a.name)}</span></label>`).join("")}
       </details>`).join("") : empty("Create attributes in User-Creations to attach them here.")}</section>
     </div><section class="panel" role="tabpanel" id="relationships-panel" aria-labelledby="relationships-tab" hidden>
-      <h2>Relationships</h2><div id="relationship-list"></div>
+      <h2>Relationships</h2><div id="relationship-list" class="editor-card-grid"></div>
       <div class="actions"><button type="button" id="add-relationship">＋ Add relationship</button></div>
     </section>
     <section class="panel" role="tabpanel" id="transformations-panel" aria-labelledby="transformations-tab" hidden>
-      <h2>Transformations</h2><div id="transformation-list"></div>
+      <h2>Transformations</h2><div id="transformation-list" class="editor-card-grid"></div>
       <div class="actions"><button type="button" id="add-transformation">＋ Add transformation</button></div>
     </section>
     <div class="actions"><button class="primary" type="submit">${submitText}</button><a class="button" href="${back}">${existing ? "Cancel edit" : "Return to characters"}</a></div></form>`;
   const form = document.querySelector("#editor");
+  form.elements.worldId.value = worlds.some(world => world.id === draft.worldId) ? draft.worldId : "";
   const readRelationships = relationshipEditor(form, draft);
   const readTransformations = transformationEditor(form, draft);
   const racePicker = form.querySelector(".race-picker");
@@ -779,6 +830,7 @@ function editor(existing) {
     draft.relationships = relationships;
     draft.transformations = transformations;
     draft.races = values.getAll("race");
+    draft.worldId = values.get("worldId");
     delete draft.race;
     draft.attributes = values.getAll("attribute");
     draft.galleryCaptions = draft.galleryCaptions.map(caption => caption.trim());
@@ -905,21 +957,28 @@ function editCreation(kind, record, refresh) {
   dialog.showModal();
 }
 
-let raceListOpen = true;
+const collapsedCreationLists = new Set();
 const collapsedCategories = new Set();
 const hiddenDescriptionLists = new Set();
 
 function creations() {
-  app.innerHTML = pageTitle("User-Creations") + `<p class="muted">Create races and organize reusable attributes for your characters.</p>
+  app.innerHTML = pageTitle("User-Creations") + `<p class="muted">Create races, timelines/worlds, and reusable attributes for your characters.</p>
     <section class="panel" aria-labelledby="races-heading"><div class="section-heading creations-heading"><h2 id="races-heading">Races</h2>
     <button class="danger" id="delete-race" type="button">Delete race</button></div>
     <form id="race-form"><div class="fields"><label>Race name<input name="name" required maxlength="80"></label>
     <label class="full">Description<textarea name="description" maxlength="4000"></textarea></label></div>
     <button class="primary">Create race</button></form>
-    <div class="section-heading creations-heading race-list-heading">
-      <button class="category-toggle race-list-toggle" id="race-disclosure" type="button" aria-expanded="${raceListOpen}" aria-controls="race-list">Race list</button>
+    <div class="section-heading creations-heading creation-list-heading">
+      <button class="category-toggle race-list-toggle" data-creation-disclosure type="button" aria-expanded="${!collapsedCreationLists.has("race-list")}" aria-controls="race-list">Race list</button>
       <button type="button" data-description-toggle aria-controls="race-list">Hide descriptions</button>
-    </div><div id="race-list"${raceListOpen ? "" : " hidden"}></div></section>
+    </div><div id="race-list"${collapsedCreationLists.has("race-list") ? " hidden" : ""}></div></section>
+    <section class="panel"><h2>Timelines/Worlds</h2>
+    <form id="world-form"><div class="fields"><label>Timeline/World name<input name="name" required maxlength="100"></label>
+    <label class="full">Description<textarea name="description" maxlength="4000"></textarea></label></div>
+    <button class="primary">Create timeline/world</button></form>
+    <div class="section-heading creations-heading creation-list-heading">
+      <button class="category-toggle race-list-toggle" data-creation-disclosure type="button" aria-expanded="${!collapsedCreationLists.has("world-list")}" aria-controls="world-list">Timeline/World list</button>
+    </div><div id="world-list"${collapsedCreationLists.has("world-list") ? " hidden" : ""}></div></section>
     <section class="panel"><h2>Add a category</h2><form id="category-form"><div class="fields">
     <label>Category name<input name="name" required maxlength="80"></label></div><button class="primary">Create category</button></form></section>
     <section class="panel"><h2>Add an attribute</h2><form id="attribute-form"><div class="fields">
@@ -972,11 +1031,16 @@ function creations() {
     }).join("");
     document.querySelector("#groups").innerHTML = markup || empty("No attributes match your search.");
   }
-  const raceDisclosure = document.querySelector("#race-disclosure");
-  raceDisclosure.addEventListener("click", () => {
-    raceListOpen = !raceListOpen;
-    raceDisclosure.setAttribute("aria-expanded", String(raceListOpen));
-    document.getElementById("race-list").hidden = !raceListOpen;
+  app.querySelectorAll("[data-creation-disclosure]").forEach(button => {
+    const id = button.getAttribute("aria-controls");
+    const list = document.getElementById(id);
+    button.addEventListener("click", () => {
+      const collapse = !list.hidden;
+      if (collapse) collapsedCreationLists.add(id);
+      else collapsedCreationLists.delete(id);
+      button.setAttribute("aria-expanded", String(!collapse));
+      list.hidden = collapse;
+    });
   });
   const raceForm = document.querySelector("#race-form");
   const deleteRace = document.querySelector("#delete-race");
@@ -998,12 +1062,12 @@ function creations() {
       const values = new FormData(form);
       const name = values.get("name").trim();
       const record = makeRecord(values, name);
-      if (!name || duplicateCreation(state[key], record)) {
+      if (!name || duplicateCreation(state[key] ?? [], record)) {
         form.elements.name.setCustomValidity(!name ? "Enter a name." : "That name already exists here.");
         form.elements.name.reportValidity();
         return;
       }
-      if (await save({ ...state, [key]: [...state[key], record] })) {
+      if (await save({ ...state, [key]: [...(state[key] ?? []), record] })) {
         form.reset();
         refresh();
         report(created);
@@ -1012,6 +1076,17 @@ function creations() {
   }
   bind(raceForm, "races", (values, name) => ({ name, description: values.get("description").trim() }), "Race created.", showRaces);
   showRaces();
+  const worldList = document.querySelector("#world-list");
+  function showWorlds() {
+    const worlds = archiveWorlds();
+    worldList.innerHTML = worlds.length ? worlds.map(world =>
+      `<div class="event"><strong>${e(world.name)}</strong>${world.description ? `<p>${e(world.description)}</p>` : ""}</div>`).join("") :
+      empty("No timelines/worlds created yet.");
+  }
+  bind(document.querySelector("#world-form"), "worlds",
+    (values, name) => ({ id: uid(), name, description: values.get("description").trim() }),
+    "Timeline/world created.", showWorlds);
+  showWorlds();
   deleteRace.addEventListener("click", () => chooseCreationToDelete(deleteRace, () => {
     showRaces();
     (deleteRace.disabled ? raceForm.elements.name : deleteRace).focus();
@@ -1059,7 +1134,7 @@ function creations() {
 }
 
 function archiveHasData(archive) {
-  return !!(archive.characters.length || archive.attributes.length || archive.races.length ||
+  return !!(archive.characters.length || archive.attributes.length || archive.races.length || archive.worlds?.length ||
     JSON.stringify(archive.categories) !== JSON.stringify(initial.categories));
 }
 
@@ -1090,6 +1165,73 @@ async function exportArchive(archive, profile) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+function bindArchiveImport(trigger) {
+  trigger.addEventListener("click", () => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-labelledby", "archive-import-title");
+    dialog.innerHTML = `<form class="stack">
+      <h2 id="archive-import-title">Import archive</h2>
+      <p>Choose a JSON backup exported from The Character Codex. Importing replaces your current profile and archive with the contents of the backup. Export your current archive first if you want to keep a copy.</p>
+      <label>Backup file<input type="file" accept=".json,application/json" required></label>
+      <p role="alert" hidden></p>
+      <div class="actions">
+        <button class="primary" type="submit">Replace profile and archive</button>
+        <button type="button" data-cancel>Cancel</button>
+      </div>
+    </form>`;
+    const form = dialog.querySelector("form");
+    const input = form.querySelector("input");
+    const submit = form.querySelector('[type="submit"]');
+    const cancel = form.querySelector("[data-cancel]");
+    const error = form.querySelector('[role="alert"]');
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("cancel", event => {
+      if (submit.disabled) event.preventDefault();
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (trigger.isConnected) trigger.focus();
+    }, { once: true });
+    input.addEventListener("change", () => { error.hidden = true; });
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const [file] = input.files;
+      if (!file || submit.disabled) return;
+      input.disabled = submit.disabled = cancel.disabled = true;
+      error.hidden = true;
+      try {
+        if (file.size > 24_000_000) throw new Error("Choose a backup under 24 MB.");
+        let backup;
+        try {
+          backup = JSON.parse(await file.text());
+        } catch {
+          throw new Error("This file could not be read as JSON.");
+        }
+        if (backup?.format !== "character-codex" || backup.version !== 1 ||
+            !backup.archive || !backup.profile) {
+          throw new Error("Choose a JSON backup exported from The Character Codex.");
+        }
+        if (!await save(backup.archive, backup.profile)) {
+          throw new Error(status.textContent || "The backup could not be imported.");
+        }
+        dialog.close();
+        if (trigger.isConnected) {
+          render();
+          app.querySelector("#import-archive").focus();
+        }
+        report("Profile and archive imported.");
+      } catch (failure) {
+        error.textContent = failure.message;
+        error.hidden = false;
+      } finally {
+        input.disabled = submit.disabled = cancel.disabled = false;
+      }
+    });
+    app.append(dialog);
+    dialog.showModal();
+  });
+}
+
 function accountPage() {
   const ready = cloudStatus === "ready";
   const hasBrowserData = archiveHasData(browserArchive);
@@ -1102,7 +1244,8 @@ function accountPage() {
           <label>Avatar<input type="file" name="avatar" accept="image/jpeg,image/png,image/webp,image/gif"></label>
           <label class="full">Bio<textarea name="bio" maxlength="4000">${e(profileData.bio)}</textarea></label>
         </div>
-        <button class="primary">Save profile</button>
+        <div class="actions"><button class="primary">Save profile</button>
+          <button type="button" id="import-archive">Import archive</button></div>
       </form></section>` : ""}
     <section class="panel" aria-labelledby="appearance-title">
       <h2 id="appearance-title">Appearance</h2>
@@ -1150,6 +1293,8 @@ function accountPage() {
   }
   bindExport("#export-account", () => [state, profileData]);
   bindExport("#export-browser", () => [browserArchive, { name: "", bio: "", avatar: "" }]);
+  const archiveImport = app.querySelector("#import-archive");
+  if (archiveImport) bindArchiveImport(archiveImport);
 
   const importButton = app.querySelector("#import-browser");
   if (importButton) {

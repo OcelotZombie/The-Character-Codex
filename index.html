@@ -15,8 +15,8 @@
     }
   } catch {}
 </script>
-<link rel="stylesheet" href="styles.css">
-<script defer src="app.js"></script>
+<link rel="stylesheet" href="styles.css?v=1b70d0d">
+<script defer src="app.js?v=1b70d0d"></script>
 </head>
 <body>
 <header class="site-header">
@@ -46,9 +46,10 @@
     <div class="toolbar">
       <label class="search"><span aria-hidden="true">⌕</span><input id="query" type="search" aria-label="Search characters" placeholder="Search characters…"></label>
       <select id="race-filter" aria-label="Filter by race"></select>
+      <select id="world-filter" aria-label="Filter by timeline/world"></select>
       <select id="sort" aria-label="Sort characters"><option value="recent">Recently updated</option><option value="az">Name A–Z</option><option value="za">Name Z–A</option></select>
     </div>
-    <div id="results" class="grid"></div>
+    <div id="results"></div>
   </section>
 </template>
 </body>

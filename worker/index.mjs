@@ -43,6 +43,7 @@ function prepare(data) {
         races: [...new Set(rows(c.races ?? (c.race ? [c.race] : []), 3000, name => str(name, 80)))], age: str(c.age, 100), birthday: str(c.birthday, 80),
         bio: str(c.bio, 40000), updated: Number.isFinite(c.updated) ? c.updated : 0,
         image: c.image, gallery: rows(c.gallery, 8, value => value),
+        worldId: str(c.worldId ?? "", 100),
         attributes: rows(c.attributes, 3000, value => str(value, 100)),
         relationships: rows(c.relationships ?? [], 100, r => ({
           characterId: str(r?.characterId, 100), name: str(r.name, 100), relation: str(r.relation, 300)
@@ -61,6 +62,9 @@ function prepare(data) {
       return character;
     }),
     races: rows(data.archive.races, 3000, r => ({ name: str(r?.name, 80), description: str(r.description ?? "", 4000) })),
+    worlds: rows(data.archive.worlds ?? [], 3000, world => ({
+      id: str(world?.id, 100), name: str(world.name, 100), description: str(world.description, 4000)
+    })),
     categories: rows(data.archive.categories, 3000, c => ({ id: str(c?.id, 100), name: str(c.name, 80) })),
     attributes: rows(data.archive.attributes, 3000, a => ({
       id: str(a?.id, 100), name: str(a.name, 100), category: str(a.category, 100), description: str(a.description, 4000)
