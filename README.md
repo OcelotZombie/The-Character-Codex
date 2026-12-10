@@ -14,6 +14,6 @@ The Character Codex is a web prototype for documenting original characters (OCs)
 
 ## Run locally
 
-Open `index.html` in a browser to use the prototype with browser-local storage.
+Open `index.html` in a browser or visit the GitHub Pages demo. Both save the archive in the current browser.
 
 The hosted version uses a Worker backed by a database and object storage. The Worker source and database migrations are included. To compile the Worker bundle, run `node worker/build.mjs` from the repository root. The bundle is written to `worker/generated.mjs`.
