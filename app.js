@@ -10,6 +10,7 @@ const initial = {
   characters: [],
   races: [],
   worlds: [],
+  forms: [],
   categories: [{ id: "powers", name: "Powers" }, { id: "equipment", name: "Equipment" }],
   attributes: []
 };
@@ -42,7 +43,7 @@ try {
   report("Saved data could not be read. An empty archive is available.");
 }
 const browserArchive = state;
-let cloudStatus = newUserPreview ? "preview" : (location.protocol === "file:" || location.hostname.endsWith(".github.io")) ? "local" : "loading";
+let cloudStatus = newUserPreview ? "preview" : location.protocol === "file:" ? "local" : "loading";
 let revision = 0;
 let profileData = { name: "", bio: "", avatar: "" };
 let saving = false;
@@ -151,7 +152,7 @@ function deleteButton(kind, record) {
 }
 
 function confirmDelete(kind, id, onDeleted) {
-  const key = { character: "characters", attribute: "attributes", category: "categories", race: "races" }[kind];
+  const key = { character: "characters", attribute: "attributes", category: "categories", race: "races", transformation: "forms" }[kind];
   const matches = item => (kind === "race" ? item.name : item.id) === id;
   const record = state[key].find(matches);
   if (!record) return;
@@ -159,7 +160,8 @@ function confirmDelete(kind, id, onDeleted) {
     character: " Relationships in other profiles will keep this character’s name as plain text.",
     attribute: " It will also be removed from every character profile that uses it.",
     category: " Its attributes will move to Uncategorized and stay attached to character profiles.",
-    race: " This race will be removed from characters that use it."
+    race: " This race will be removed from characters that use it.",
+    transformation: " It will also be removed from every character profile that uses this reusable form."
   }[kind];
 
   const dialog = document.createElement("dialog");
@@ -189,6 +191,10 @@ function confirmDelete(kind, id, onDeleted) {
     }
     if (kind === "race") {
       next.characters = state.characters.map(c => characterRaces(c).includes(id) ? { ...c, races: characterRaces(c).filter(name => name !== id) } : c);
+    }
+    if (kind === "transformation") {
+      next.characters = state.characters.map(c => c.transformations?.some(form => form.formId === id) ?
+        { ...c, transformations: c.transformations.filter(form => form.formId !== id) } : c);
     }
     if (!await save(next)) return;
 
@@ -330,12 +336,17 @@ function photoGallery(character, editable = false) {
       <img src="${e(src)}" alt="${label}"></button>
       ${editable && !portrait ? `<label class="gallery-caption-field">Caption
         <textarea rows="2" maxlength="200" data-photo-caption="${index}" aria-label="Caption for gallery image ${position + 1}">${e(caption)}</textarea></label>
+        <div class="gallery-order">
+          <button type="button" data-move-photo="${index}" data-step="-1" aria-label="Move gallery image ${index + 1} earlier"${index === 0 ? " disabled" : ""}><span aria-hidden="true">←</span></button>
+          <button type="button" data-move-photo="${index}" data-step="1" aria-label="Move gallery image ${index + 1} later"${index === character.gallery.length - 1 ? " disabled" : ""}><span aria-hidden="true">→</span></button>
+        </div>
         <button type="button" data-remove-photo="${index}" aria-label="Remove gallery image ${position + 1}">Remove</button>` :
         caption ? `<figcaption>${e(caption)}</figcaption>` : ""}
       ${editable && portrait ? '<button type="button" data-remove-portrait>Remove portrait</button>' : ""}</figure>`;
   }).join("") + '</div>';
 }
 function profile(c) {
+  const forms = new Map((state.forms ?? []).map(entry => [entry.id, entry]));
   const categories = new Map(state.categories.map(category => [category.id, category.name]));
   const categoryLabel = attribute => categories.get(attribute.category) || "Uncategorized";
   const attributes = state.attributes.filter(a => c.attributes.includes(a.id))
@@ -367,7 +378,7 @@ function profile(c) {
     <details class="panel profile-disclosure" open><summary><h2>Other info</h2></summary>${attributes.length ? attributes.map(a => `<div class="event"><strong>${e(a.name)}</strong>
       <small> · ${e(categoryLabel(a))}</small><p>${e(a.description)}</p></div>`).join("") : empty("No custom attributes attached.")}</details>
     <details class="panel profile-disclosure" open><summary><h2>Transformations</h2></summary>
-      ${c.transformations?.length ? c.transformations.map(form => `<div class="event"><strong>${e(form.name)}</strong>
+      ${c.transformations?.length ? c.transformations.map(form => forms.get(form.formId) ?? form).map(form => `<div class="event"><strong>${e(form.name)}</strong>
         ${form.description ? `<p>${e(form.description)}</p>` : ""}</div>`).join("") : empty("No transformations added.")}</details></div></div>`;
   validImageFallbacks();
 }
@@ -519,8 +530,8 @@ async function imageFile(file, gallery, form, label) {
   }
 }
 
-function relationshipEditor(form, draft) {
-  const tabs = [...form.querySelectorAll('[role="tab"]')];
+function bindTabs(container) {
+  const tabs = [...container.querySelectorAll('[role="tab"]')];
   const panels = tabs.map(tab => document.getElementById(tab.getAttribute("aria-controls")));
   function selectTab(index) {
     tabs.forEach((tab, i) => {
@@ -532,20 +543,24 @@ function relationshipEditor(form, draft) {
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => selectTab(index));
     tab.addEventListener("keydown", event => {
-      const next = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 }[event.key];
+      const next = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
       if (typeof next !== "number") return;
       event.preventDefault();
       selectTab(next);
       tabs[next].focus();
     });
   });
-  form.addEventListener("invalid", event => {
+  if (container.matches("form")) container.addEventListener("invalid", event => {
     const index = panels.findIndex(panel => panel.contains(event.target));
-    if (index !== -1 && panels[index].hidden && !form.querySelector('[role="tabpanel"]:not([hidden]) :invalid')) {
+    if (index !== -1 && panels[index].hidden && !container.querySelector('[role="tabpanel"]:not([hidden]) :invalid')) {
       selectTab(index);
     }
   }, true);
 
+  return selectTab;
+}
+
+function relationshipEditor(form, draft, selectTab) {
   const list = form.querySelector("#relationship-list");
   const add = form.querySelector("#add-relationship");
   const options = state.characters.filter(c => c.id !== draft.id).sort((a, b) => a.name.localeCompare(b.name));
@@ -605,14 +620,29 @@ function transformationEditor(form, draft) {
   const list = form.querySelector("#transformation-list");
   const add = form.querySelector("#add-transformation");
   const limit = 100;
+  const forms = new Map(reusableForms().map(entry => [entry.id, entry]));
   function addRow(record = {}, focus = false) {
     const row = document.createElement("fieldset");
     row.className = "event-row";
     row.innerHTML = `<legend>Transformation</legend><div class="fields">
+      <label class="full">Form<select><option value="">Enter a form manually</option>
+        ${[...forms.values()].map(entry => `<option value="${e(entry.id)}">${e(entry.name)}</option>`).join("")}
+      </select></label>
       <label class="full">Name<input name="transformation-name" required maxlength="100" value="${e(record.name)}"></label>
       <label class="full">Description<textarea name="transformation-description" rows="3" maxlength="4000">${e(record.description)}</textarea></label>
       </div><button type="button">Remove transformation</button>`;
     const name = row.querySelector("input");
+    const description = row.querySelector("textarea");
+    const source = row.querySelector("select");
+    source.value = forms.has(record.formId) ? record.formId : "";
+    function updateSource() {
+      const linked = !!source.value;
+      name.disabled = description.disabled = linked;
+      name.closest("label").hidden = description.closest("label").hidden = linked;
+      name.setCustomValidity("");
+    }
+    source.addEventListener("change", updateSource);
+    updateSource();
     name.addEventListener("input", () => name.setCustomValidity(""));
     row.querySelector("button").addEventListener("click", () => {
       row.remove();
@@ -621,13 +651,19 @@ function transformationEditor(form, draft) {
     });
     list.append(row);
     add.disabled = list.children.length >= limit;
-    if (focus) name.focus();
+    if (focus) source.focus();
   }
   (draft.transformations || []).forEach(record => addRow(record));
   add.addEventListener("click", () => addRow({}, true));
   return () => {
     const transformations = [];
     for (const row of list.children) {
+      const formId = row.querySelector("select").value;
+      const entry = forms.get(formId);
+      if (entry) {
+        transformations.push({ formId, name: entry.name, description: entry.description });
+        continue;
+      }
       const name = row.querySelector("input");
       if (!name.value.trim()) {
         form.querySelector("#transformations-tab").click();
@@ -700,7 +736,7 @@ function editor(existing) {
     <div class="actions"><button class="primary" type="submit">${submitText}</button><a class="button" href="${back}">${existing ? "Cancel edit" : "Return to characters"}</a></div></form>`;
   const form = document.querySelector("#editor");
   form.elements.worldId.value = worlds.some(world => world.id === draft.worldId) ? draft.worldId : "";
-  const readRelationships = relationshipEditor(form, draft);
+  const readRelationships = relationshipEditor(form, draft, bindTabs(form));
   const readTransformations = transformationEditor(form, draft);
   const racePicker = form.querySelector(".race-picker");
   racePicker.addEventListener("change", () => {
@@ -721,6 +757,22 @@ function editor(existing) {
     field.closest("figure").querySelector("[data-preview-image]").dataset.caption = field.value;
   });
   media.addEventListener("click", event => {
+    const move = event.target.closest("[data-move-photo]");
+    if (move) {
+      const from = Number(move.dataset.movePhoto);
+      const to = from + Number(move.dataset.step);
+      if (to < 0 || to >= draft.gallery.length) return;
+      for (const items of [draft.gallery, draft.galleryCaptions]) {
+        const [item] = items.splice(from, 1);
+        items.splice(to, 0, item);
+      }
+      updateMedia();
+      const controls = media.querySelectorAll(`[data-move-photo="${to}"]:enabled`);
+      const nextControl = [...controls].find(button => button.dataset.step === move.dataset.step);
+      (nextControl || controls[0])?.focus();
+      report(`Gallery photo moved to position ${to + 1} of ${draft.gallery.length}.`);
+      return;
+    }
     if (event.target.hasAttribute("data-remove-portrait")) draft.image = "";
     else if (event.target.hasAttribute("data-remove-photo")) {
       const index = Number(event.target.dataset.removePhoto);
@@ -843,17 +895,20 @@ function editor(existing) {
   });
 }
 
-function chooseCreationToDelete(trigger, onDeleted, racesOnly = false) {
+function chooseCreationToDelete(trigger, onDeleted, kind) {
+  const racesOnly = kind === "race";
+  const formsOnly = kind === "transformation";
+  const title = racesOnly ? "Delete a race" : formsOnly ? "Delete a transformation" : "Delete an attribute or category";
   const categoryName = id => state.categories.find(category => category.id === id)?.name || "Uncategorized";
   const options = (kind, items, label) => items.map(item =>
     `<option value="${kind}:${e(item.id)}">${e(label(item))}</option>`).join("");
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-labelledby", "delete-picker-title");
   dialog.innerHTML = `<form method="dialog" class="stack">
-    <h2 id="delete-picker-title">${racesOnly ? "Delete a race" : "Delete an attribute or category"}</h2>
+    <h2 id="delete-picker-title">${title}</h2>
     <div class="fields"><label class="full">Item to delete<select name="item" required autofocus>
       <option value="">Choose an item</option>
-      ${racesOnly ? raceNames().map(name => `<option value="race:${e(name)}">${e(name)}</option>`).join("") : `
+      ${racesOnly ? raceNames().map(name => `<option value="race:${e(name)}">${e(name)}</option>`).join("") : formsOnly ? options("transformation", reusableForms(), form => form.name) : `
       ${state.attributes.length ? `<optgroup label="Attributes">${options("attribute", state.attributes, a => a.name + " · " + categoryName(a.category))}</optgroup>` : ""}
       ${state.categories.length ? `<optgroup label="Categories">${options("category", state.categories, c => c.name)}</optgroup>` : ""}`}
     </select></label></div>
@@ -878,15 +933,15 @@ function duplicateCreation(items, record, previous) {
     item.name.toLocaleLowerCase() === record.name.toLocaleLowerCase() && item.category === record.category);
 }
 
-function chooseAttributeToEdit(categoryId, categoryName, refresh) {
-  const items = state.attributes.filter(a => a.category === categoryId);
+function chooseCreationToEdit(kind, title, getItems, refresh) {
+  const items = getItems();
   if (!items.length) return;
   const dialog = document.createElement("dialog");
-  dialog.setAttribute("aria-labelledby", "attribute-picker-title");
+  dialog.setAttribute("aria-labelledby", "edit-picker-title");
   dialog.innerHTML = `<form method="dialog">
-    <h2 id="attribute-picker-title">Edit an attribute in ${e(categoryName)}</h2>
-    <div class="fields"><label class="full">Attribute<select required autofocus>
-      <option value="">Choose an attribute</option>
+    <h2 id="edit-picker-title">${e(title)}</h2>
+    <div class="fields"><label class="full">${kind === "attribute" ? "Attribute" : "Transformation"}<select required autofocus>
+      <option value="">Choose ${kind === "attribute" ? "an attribute" : "a transformation"}</option>
       ${items.map(a => `<option value="${e(a.id)}">${e(a.name)}</option>`).join("")}
     </select></label></div>
     <div class="actions"><button value="cancel" formnovalidate>Cancel</button>
@@ -896,8 +951,8 @@ function chooseAttributeToEdit(categoryId, categoryName, refresh) {
     const id = dialog.querySelector("select").value;
     dialog.remove();
     if (dialog.returnValue !== "continue") return;
-    const attribute = state.attributes.find(a => a.category === categoryId && a.id === id);
-    if (attribute) editCreation("attribute", attribute, refresh);
+    const record = getItems().find(item => item.id === id);
+    if (record) editCreation(kind, record, refresh);
   }, { once: true });
   app.append(dialog);
   dialog.showModal();
@@ -905,22 +960,23 @@ function chooseAttributeToEdit(categoryId, categoryName, refresh) {
 
 function editCreation(kind, record, refresh) {
   const race = kind === "race";
-  const key = race ? "races" : "attributes";
+  const attribute = kind === "attribute";
+  const key = { race: "races", attribute: "attributes", transformation: "forms" }[kind];
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-labelledby", "edit-creation-title");
   dialog.innerHTML = `<form>
     <h2 id="edit-creation-title">Edit ${kind}</h2>
     <div class="fields">
       <label>Name<input name="name" maxlength="${race ? 80 : 100}" value="${e(record.name)}" required autofocus></label>
-      ${race ? "" : `<label>Category<select name="category"><option value="">Uncategorized</option>
-        ${state.categories.map(c => `<option value="${e(c.id)}">${e(c.name)}</option>`).join("")}</select></label>`}
+      ${attribute ? `<label>Category<select name="category"><option value="">Uncategorized</option>
+        ${state.categories.map(c => `<option value="${e(c.id)}">${e(c.name)}</option>`).join("")}</select></label>` : ""}
       <label class="full">Description<textarea name="description" maxlength="4000">${e(record.description || "")}</textarea></label>
     </div>
     <div class="actions"><button type="button" data-cancel-edit>Cancel</button><button type="submit" class="primary">Save ${kind}</button></div>
   </form>`;
   const form = dialog.querySelector("form");
   const submit = form.querySelector('[type="submit"]');
-  if (!race) form.elements.category.value = record.category;
+  if (attribute) form.elements.category.value = record.category;
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   dialog.querySelector("[data-cancel-edit]").addEventListener("click", () => dialog.close());
   form.addEventListener("input", () => form.elements.name.setCustomValidity(""));
@@ -929,7 +985,7 @@ function editCreation(kind, record, refresh) {
     if (submit.disabled) return;
     const values = new FormData(form);
     const updated = { ...record, name: values.get("name").trim(), description: values.get("description").trim() };
-    if (!race) updated.category = values.get("category");
+    if (attribute) updated.category = values.get("category");
     const current = state[key].find(item => race ? item.name === record.name : item.id === record.id);
     if (!current) {
       report("This item is no longer available.");
@@ -949,7 +1005,7 @@ function editCreation(kind, record, refresh) {
       if (race && filters.race === record.name) filters.race = updated.name;
       dialog.close();
       if (dialog.isConnected) refresh();
-      report(race ? "Race saved." : "Attribute saved.");
+      report(kind[0].toUpperCase() + kind.slice(1) + " saved.");
     }
     submit.disabled = false;
   });
@@ -961,9 +1017,17 @@ const collapsedCreationLists = new Set();
 const collapsedCategories = new Set();
 const hiddenDescriptionLists = new Set();
 
+function reusableForms() {
+  return [...(state.forms ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function creations() {
-  app.innerHTML = pageTitle("User-Creations") + `<p class="muted">Create races, timelines/worlds, and reusable attributes for your characters.</p>
-    <section class="panel" aria-labelledby="races-heading"><div class="section-heading creations-heading"><h2 id="races-heading">Races</h2>
+  const tabs = ["Races", "Timelines/Worlds", "Attributes", "Transformations"];
+  app.innerHTML = pageTitle("User-Creations") + `<p class="muted">Create races, timelines/worlds, attributes, and reusable transformations for your characters.</p>
+    <div class="editor-tabs" role="tablist" aria-label="User creations">
+      ${tabs.map((name, i) => `<button type="button" role="tab" id="creation-tab-${i}" aria-selected="${i === 0}" aria-controls="creation-panel-${i}" tabindex="${i === 0 ? 0 : -1}">${name}</button>`).join("")}
+    </div>
+    <section class="panel" role="tabpanel" id="creation-panel-0" aria-labelledby="creation-tab-0"><div class="section-heading creations-heading"><h2 id="races-heading">Races</h2>
     <button class="danger" id="delete-race" type="button">Delete race</button></div>
     <form id="race-form"><div class="fields"><label>Race name<input name="name" required maxlength="80"></label>
     <label class="full">Description<textarea name="description" maxlength="4000"></textarea></label></div>
@@ -972,14 +1036,14 @@ function creations() {
       <button class="category-toggle race-list-toggle" data-creation-disclosure type="button" aria-expanded="${!collapsedCreationLists.has("race-list")}" aria-controls="race-list">Race list</button>
       <button type="button" data-description-toggle aria-controls="race-list">Hide descriptions</button>
     </div><div id="race-list"${collapsedCreationLists.has("race-list") ? " hidden" : ""}></div></section>
-    <section class="panel"><h2>Timelines/Worlds</h2>
+    <section class="panel" role="tabpanel" id="creation-panel-1" aria-labelledby="creation-tab-1" hidden><h2>Timelines/Worlds</h2>
     <form id="world-form"><div class="fields"><label>Timeline/World name<input name="name" required maxlength="100"></label>
     <label class="full">Description<textarea name="description" maxlength="4000"></textarea></label></div>
     <button class="primary">Create timeline/world</button></form>
     <div class="section-heading creations-heading creation-list-heading">
       <button class="category-toggle race-list-toggle" data-creation-disclosure type="button" aria-expanded="${!collapsedCreationLists.has("world-list")}" aria-controls="world-list">Timeline/World list</button>
     </div><div id="world-list"${collapsedCreationLists.has("world-list") ? " hidden" : ""}></div></section>
-    <section class="panel"><h2>Add a category</h2><form id="category-form"><div class="fields">
+    <div role="tabpanel" id="creation-panel-2" aria-labelledby="creation-tab-2" hidden><section class="panel"><h2>Add a category</h2><form id="category-form"><div class="fields">
     <label>Category name<input name="name" required maxlength="80"></label></div><button class="primary">Create category</button></form></section>
     <section class="panel"><h2>Add an attribute</h2><form id="attribute-form"><div class="fields">
     <label>Attribute name<input name="name" required maxlength="100"></label>
@@ -988,7 +1052,21 @@ function creations() {
     <button class="primary">Create attribute</button></form></section>
     <section class="panel"><div class="section-heading creations-heading"><h2>Attributes</h2>
     <div class="creation-actions"><button type="button" data-description-toggle aria-controls="groups">Hide descriptions</button><button class="danger" id="delete-creation" type="button">Delete attribute or category</button></div></div><div class="fields"><label class="search"><span aria-hidden="true">⌕</span>
-    <input type="search" id="attribute-query" aria-label="Search attributes" placeholder="Search attributes…"></label></div><div id="groups"></div></section>`;
+    <input type="search" id="attribute-query" aria-label="Search attributes" placeholder="Search attributes…"></label></div><div id="groups"></div></section></div>
+    <section class="panel" role="tabpanel" id="creation-panel-3" aria-labelledby="creation-tab-3" hidden>
+      <div class="section-heading creations-heading"><h2>Transformations</h2>
+        <div class="creation-actions"><button type="button" data-description-toggle aria-controls="reusable-form-list">Hide descriptions</button><button class="danger" id="delete-reusable-form" type="button">Delete transformation</button></div>
+      </div>
+      <form id="reusable-form"><div class="fields">
+        <label>Form name<input name="name" required maxlength="100"></label>
+        <label class="full">Description<textarea name="description" maxlength="4000"></textarea></label>
+      </div><button class="primary">Create transformation</button></form>
+      <section class="event"><div class="section-heading creations-heading"><h3>Transformation list</h3>
+        <button type="button" id="edit-reusable-form" aria-label="Edit a transformation">Edit</button></div>
+        <div id="reusable-form-list"></div>
+      </section>
+    </section>`;
+  bindTabs(app);
   const search = document.querySelector("#attribute-query");
   const categoryForm = document.querySelector("#category-form");
   const attributeForm = document.querySelector("#attribute-form");
@@ -1087,10 +1165,35 @@ function creations() {
     (values, name) => ({ id: uid(), name, description: values.get("description").trim() }),
     "Timeline/world created.", showWorlds);
   showWorlds();
+  const formList = app.querySelector("#reusable-form-list");
+  const deleteForm = app.querySelector("#delete-reusable-form");
+  const editForm = app.querySelector("#edit-reusable-form");
+  const reusableForm = app.querySelector("#reusable-form");
+  function showForms() {
+    const forms = reusableForms();
+    deleteForm.disabled = !forms.length;
+    editForm.hidden = !forms.length;
+    formList.innerHTML = forms.length ? forms.map(entry =>
+      `<div class="creation-row"><div class="attribute-copy"><strong>${e(entry.name)}</strong>
+        ${entry.description ? `<p class="attribute-description"><span aria-hidden="true">·</span>${e(entry.description)}</p>` : ""}</div></div>`).join("") :
+      empty("No reusable transformations yet.");
+  }
+  bind(reusableForm, "forms",
+    (values, name) => ({ id: uid(), name, description: values.get("description").trim() }),
+    "Transformation created.", showForms);
+  showForms();
+  deleteForm.addEventListener("click", () => chooseCreationToDelete(deleteForm, () => {
+    showForms();
+    (deleteForm.disabled ? reusableForm.elements.name : deleteForm).focus();
+  }, "transformation"));
+  editForm.addEventListener("click", () => chooseCreationToEdit("transformation", "Edit a transformation", reusableForms, () => {
+    showForms();
+    editForm.focus();
+  }));
   deleteRace.addEventListener("click", () => chooseCreationToDelete(deleteRace, () => {
     showRaces();
     (deleteRace.disabled ? raceForm.elements.name : deleteRace).focus();
-  }, true));
+  }, "race"));
   bind(categoryForm, "categories", (_, name) => ({ id: uid(), name }), "Category created.");
   bind(attributeForm, "attributes", (values, name) => ({
     id: uid(), name, category: values.get("category"), description: values.get("description").trim()
@@ -1124,7 +1227,7 @@ function creations() {
     if (!button) return;
     const id = button.dataset.editCategoryAttribute;
     const name = state.categories.find(c => c.id === id)?.name || "Uncategorized";
-    chooseAttributeToEdit(id, name, () => {
+    chooseCreationToEdit("attribute", "Edit an attribute in " + name, () => state.attributes.filter(a => a.category === id), () => {
       groups();
       search.focus();
     });
@@ -1134,7 +1237,7 @@ function creations() {
 }
 
 function archiveHasData(archive) {
-  return !!(archive.characters.length || archive.attributes.length || archive.races.length || archive.worlds?.length ||
+  return !!(archive.characters.length || archive.attributes.length || archive.races.length || archive.worlds?.length || archive.forms?.length ||
     JSON.stringify(archive.categories) !== JSON.stringify(initial.categories));
 }
 
@@ -1244,8 +1347,7 @@ function accountPage() {
           <label>Avatar<input type="file" name="avatar" accept="image/jpeg,image/png,image/webp,image/gif"></label>
           <label class="full">Bio<textarea name="bio" maxlength="4000">${e(profileData.bio)}</textarea></label>
         </div>
-        <div class="actions"><button class="primary">Save profile</button>
-          <button type="button" id="import-archive">Import archive</button></div>
+        <button class="primary">Save profile</button>
       </form></section>` : ""}
     <section class="panel" aria-labelledby="appearance-title">
       <h2 id="appearance-title">Appearance</h2>
@@ -1256,9 +1358,10 @@ function accountPage() {
       <a class="button" href="?preview=new-user#characters" target="_blank" rel="noopener">Preview as new user</a>
     </section>
     <section class="panel"><h2>Archive backup</h2>
-      <p>${ready ? "Your archive is saved to your account. Download a JSON copy with your profile, characters, custom creations, and images." : "Download a JSON copy of your browser archive."}</p>
+      <p>${ready ? "Your archive is saved to your account. Export a JSON backup of your profile, characters, custom creations, and images, or import a Codex backup to restore them." : "Download a JSON copy of your browser archive."}</p>
       <div class="actions">
         ${ready || cloudStatus === "local" ? '<button id="export-account">Export archive</button>' : ""}
+        ${ready ? '<button type="button" id="import-archive">Import archive</button>' : ""}
         ${ready && hasBrowserData ? '<button id="import-browser">Import from this browser</button>' : ""}
         ${hasBrowserData && cloudStatus !== "local" ? '<button id="export-browser">Export browser archive</button>' : ""}
       </div>

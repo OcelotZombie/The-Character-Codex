@@ -192,7 +192,7 @@ button:disabled { opacity: .7; cursor: wait }
 .crop-frame button:focus-visible { outline-offset: -4px; z-index: 2 }
 .editor-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem }
 .editor-tabs [aria-selected="true"] { color: var(--ink); border-color: var(--plum); box-shadow: inset 0 -2px var(--plum) }
-#editor [hidden] { display: none }
+#editor [hidden], [role="tabpanel"][hidden] { display: none }
 .editor-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -231,6 +231,8 @@ button:disabled { opacity: .7; cursor: wait }
 .gallery-viewer > img { margin-inline: auto }
 .gallery-photo { width: 110px; min-width: 0 }
 .gallery-photo:has(.gallery-caption-field) { width: 10rem }
+.gallery-order { display: flex; flex-wrap: wrap; gap: .25rem }
+.gallery-order button:disabled { opacity: .4; color: var(--muted); background: transparent; cursor: default }
 .gallery-caption-field { width: 100%; font-size: .85rem }
 .gallery-caption-field textarea { display: block; min-height: 0; margin-top: .2rem; padding: .35rem .45rem }
 .gallery-photo figcaption, .gallery-viewer-caption { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted) }
@@ -268,3 +270,6 @@ button:disabled { opacity: .7; cursor: wait }
 .world-group > summary h3 { display: inline; margin-inline-end: .4rem }
 .world-group > .grid { margin-top: 1rem }
 #world-list p { white-space: pre-wrap }
+
+#reusable-form-list { margin-top: 1rem }
+#reusable-form-list p { white-space: pre-wrap }

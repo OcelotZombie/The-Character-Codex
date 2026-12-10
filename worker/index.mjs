@@ -49,7 +49,7 @@ function prepare(data) {
           characterId: str(r?.characterId, 100), name: str(r.name, 100), relation: str(r.relation, 300)
         })),
         transformations: rows(c.transformations ?? [], 100, form => ({
-          name: str(form?.name, 100), description: str(form.description, 4000)
+          formId: str(form?.formId ?? "", 100), name: str(form?.name, 100), description: str(form.description, 4000)
         })),
         events: rows(c.events, 1000, event => ({
           date: str(event?.date, 80), title: str(event.title, 140), description: str(event.description, 5000)
@@ -64,6 +64,9 @@ function prepare(data) {
     races: rows(data.archive.races, 3000, r => ({ name: str(r?.name, 80), description: str(r.description ?? "", 4000) })),
     worlds: rows(data.archive.worlds ?? [], 3000, world => ({
       id: str(world?.id, 100), name: str(world.name, 100), description: str(world.description, 4000)
+    })),
+    forms: rows(data.archive.forms ?? [], 3000, form => ({
+      id: str(form?.id, 100), name: str(form.name, 100), description: str(form.description, 4000)
     })),
     categories: rows(data.archive.categories, 3000, c => ({ id: str(c?.id, 100), name: str(c.name, 80) })),
     attributes: rows(data.archive.attributes, 3000, a => ({
