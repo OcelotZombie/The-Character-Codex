@@ -18,8 +18,11 @@ const initial = {
 let toastTimer;
 let toastCleanupTimer;
 let state = structuredClone(initial);
+let profileData = { name: "", bio: "", avatar: "" };
 try {
-  const saved = newUserPreview ? null : JSON.parse(localStorage.getItem(storageKey));
+  const stored = newUserPreview ? null : JSON.parse(localStorage.getItem(storageKey));
+  const saved = stored?.archive ?? stored;
+  if (stored?.archive && stored.profile) profileData = stored.profile;
   if (saved?.characters && saved.categories && saved.attributes) {
     const hasStarterData = saved.characters.some(c => starterCharacterIds.has(c.id) || c.attributes.includes(starterAttributeId)) ||
       saved.attributes.some(a => a.id === starterAttributeId);
@@ -37,7 +40,7 @@ try {
       const names = new Set(state.characters.flatMap(characterRaces));
       state = { ...state, races: [...names].map(name => ({ name })) };
     }
-    if (state !== saved) localStorage.setItem(storageKey, JSON.stringify(state));
+    if (state !== saved) localStorage.setItem(storageKey, JSON.stringify({ archive: state, profile: profileData }));
   }
 } catch {
   report("Saved data could not be read. An empty archive is available.");
@@ -46,7 +49,6 @@ const browserArchive = state;
 const localArchive = location.protocol === "file:" || location.hostname.endsWith(".github.io");
 let cloudStatus = newUserPreview ? "preview" : localArchive ? "local" : "loading";
 let revision = 0;
-let profileData = { name: "", bio: "", avatar: "" };
 let saving = false;
 let filters = { query: "", race: "", world: "", sort: "recent" };
 const collapsedWorlds = new Set();
@@ -87,7 +89,14 @@ async function save(next, nextProfile = profileData) {
       if (!response.ok) throw new Error(result.error || "Cloud save failed.");
       ({ revision, archive: state, profile: profileData } = result);
     } else if (cloudStatus === "local" || newUserPreview) {
-      if (!newUserPreview) localStorage.setItem(storageKey, JSON.stringify(next));
+      if (!newUserPreview) {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify({ archive: next, profile: nextProfile }));
+        } catch (error) {
+          if (error.name === "QuotaExceededError") throw new Error("This archive is too large to save in this browser.");
+          throw error;
+        }
+      }
       state = next;
       profileData = nextProfile;
     } else {
@@ -1269,6 +1278,29 @@ async function exportArchive(archive, profile) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+function validBrowserBackup({ archive, profile }) {
+  const strings = (record, keys) => !!record && keys.every(key => typeof record[key] === "string");
+  const list = (items, test) => Array.isArray(items) && items.every(test);
+  const text = value => typeof value === "string";
+  const image = value => typeof value === "string" &&
+    (value === "" || /^data:image\/(?:jpeg|png|webp|gif);base64,[a-z0-9+/]+={0,2}$/i.test(value));
+  const entry = record => strings(record, ["name", "description"]);
+  return strings(profile, ["name", "bio"]) && image(profile.avatar) &&
+    list(archive.characters, c => strings(c, ["id", "name", "age", "birthday", "bio"]) &&
+      image(c.image) && list(c.gallery, image) && list(c.galleryCaptions ?? [], text) &&
+      list(c.aliases ?? (c.alias ? [c.alias] : []), text) &&
+      list(c.races ?? (c.race ? [c.race] : []), text) &&
+      list(c.attributes, text) &&
+      list(c.events, event => strings(event, ["title", "date", "description"])) &&
+      list(c.relationships ?? [], relation => strings(relation, ["name", "relation"])) &&
+      list(c.transformations ?? [], entry)) &&
+    list(archive.races ?? [], race => strings(race, ["name"]) && text(race.description ?? "")) &&
+    list(archive.categories, category => strings(category, ["id", "name"])) &&
+    list(archive.attributes, attribute => entry(attribute) && strings(attribute, ["id", "category"])) &&
+    list(archive.worlds ?? [], world => entry(world) && strings(world, ["id"])) &&
+    list(archive.forms ?? [], form => entry(form) && strings(form, ["id"]));
+}
+
 function bindArchiveImport(trigger) {
   trigger.addEventListener("click", () => {
     const dialog = document.createElement("dialog");
@@ -1315,6 +1347,10 @@ function bindArchiveImport(trigger) {
             !backup.archive || !backup.profile) {
           throw new Error("Choose a JSON backup exported from The Character Codex.");
         }
+        if (cloudStatus === "local") {
+          if (!validBrowserBackup(backup)) throw new Error("The backup contains invalid archive data.");
+          backup.archive = { ...structuredClone(initial), ...backup.archive };
+        }
         if (!await save(backup.archive, backup.profile)) {
           throw new Error(status.textContent || "The backup could not be imported.");
         }
@@ -1338,9 +1374,11 @@ function bindArchiveImport(trigger) {
 
 function accountPage() {
   const ready = cloudStatus === "ready";
+  const local = cloudStatus === "local";
+  const canManageBackup = ready || local;
   const hasBrowserData = archiveHasData(browserArchive);
   app.innerHTML = pageTitle(ready ? "My account" : "Guest workspace") + `
-    ${ready ? `<section class="panel"><h2>Profile</h2>
+    ${canManageBackup ? `<section class="panel"><h2>Profile</h2>
       <form id="account-profile">
         <div class="gallery"><img id="avatar-preview" alt="Profile avatar"><button type="button" id="remove-avatar">Remove avatar</button></div>
         <div class="fields">
@@ -1359,10 +1397,10 @@ function accountPage() {
       <a class="button" href="?preview=new-user#characters" target="_blank" rel="noopener">Preview as new user</a>
     </section>
     <section class="panel"><h2>Archive backup</h2>
-      <p>${ready ? "Your archive is saved to your account. Export a JSON backup of your profile, characters, custom creations, and images, or import a Codex backup to restore them." : "Download a JSON copy of your browser archive."}</p>
+      <p>${ready ? "Your archive is saved to your account. Export a JSON backup of your profile, characters, custom creations, and images, or import a Codex backup to restore them." : local ? "Export a JSON backup or import a Codex backup. Your profile and archive are saved in this browser." : "Download a JSON copy of your browser archive."}</p>
       <div class="actions">
-        ${ready || cloudStatus === "local" ? '<button id="export-account">Export archive</button>' : ""}
-        ${ready ? '<button type="button" id="import-archive">Import archive</button>' : ""}
+        ${canManageBackup ? '<button id="export-account">Export archive</button>' : ""}
+        ${canManageBackup ? '<button type="button" id="import-archive">Import archive</button>' : ""}
         ${ready && hasBrowserData ? '<button id="import-browser">Import from this browser</button>' : ""}
         ${hasBrowserData && cloudStatus !== "local" ? '<button id="export-browser">Export browser archive</button>' : ""}
       </div>
