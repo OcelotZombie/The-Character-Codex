@@ -1032,12 +1032,15 @@ function reusableForms() {
 }
 
 function creations() {
+  const stacked = document.documentElement.dataset.creationsVariant === "B";
+  const panel = index => stacked ? "" :
+    `role="tabpanel" id="creation-panel-${index}" aria-labelledby="creation-tab-${index}"${index ? " hidden" : ""}`;
   const tabs = ["Races", "Timelines/Worlds", "Attributes", "Transformations"];
   app.innerHTML = pageTitle("User-Creations") + `<p class="muted">Create races, timelines/worlds, attributes, and reusable transformations for your characters.</p>
-    <div class="editor-tabs" role="tablist" aria-label="User creations">
+    ${stacked ? "" : `<div class="editor-tabs" role="tablist" aria-label="User creations">
       ${tabs.map((name, i) => `<button type="button" role="tab" id="creation-tab-${i}" aria-selected="${i === 0}" aria-controls="creation-panel-${i}" tabindex="${i === 0 ? 0 : -1}">${name}</button>`).join("")}
-    </div>
-    <section class="panel" role="tabpanel" id="creation-panel-0" aria-labelledby="creation-tab-0"><div class="section-heading creations-heading"><h2 id="races-heading">Races</h2>
+    </div>`}
+    <section class="panel" ${panel(0)}><div class="section-heading creations-heading"><h2 id="races-heading">Races</h2>
     <button class="danger" id="delete-race" type="button">Delete race</button></div>
     <form id="race-form"><div class="fields"><label>Race name<input name="name" required maxlength="80"></label>
     <label class="full">Description<textarea name="description" maxlength="4000"></textarea></label></div>
@@ -1046,14 +1049,14 @@ function creations() {
       <button class="category-toggle race-list-toggle" data-creation-disclosure type="button" aria-expanded="${!collapsedCreationLists.has("race-list")}" aria-controls="race-list">Race list</button>
       <button type="button" data-description-toggle aria-controls="race-list">Hide descriptions</button>
     </div><div id="race-list"${collapsedCreationLists.has("race-list") ? " hidden" : ""}></div></section>
-    <section class="panel" role="tabpanel" id="creation-panel-1" aria-labelledby="creation-tab-1" hidden><h2>Timelines/Worlds</h2>
+    <section class="panel" ${panel(1)}><h2>Timelines/Worlds</h2>
     <form id="world-form"><div class="fields"><label>Timeline/World name<input name="name" required maxlength="100"></label>
     <label class="full">Description<textarea name="description" maxlength="4000"></textarea></label></div>
     <button class="primary">Create timeline/world</button></form>
     <div class="section-heading creations-heading creation-list-heading">
       <button class="category-toggle race-list-toggle" data-creation-disclosure type="button" aria-expanded="${!collapsedCreationLists.has("world-list")}" aria-controls="world-list">Timeline/World list</button>
     </div><div id="world-list"${collapsedCreationLists.has("world-list") ? " hidden" : ""}></div></section>
-    <div role="tabpanel" id="creation-panel-2" aria-labelledby="creation-tab-2" hidden><section class="panel"><h2>Add a category</h2><form id="category-form"><div class="fields">
+    <div ${panel(2)}><section class="panel"><h2>Add a category</h2><form id="category-form"><div class="fields">
     <label>Category name<input name="name" required maxlength="80"></label></div><button class="primary">Create category</button></form></section>
     <section class="panel"><h2>Add an attribute</h2><form id="attribute-form"><div class="fields">
     <label>Attribute name<input name="name" required maxlength="100"></label>
@@ -1063,7 +1066,7 @@ function creations() {
     <section class="panel"><div class="section-heading creations-heading"><h2>Attributes</h2>
     <div class="creation-actions"><button type="button" data-description-toggle aria-controls="groups">Hide descriptions</button><button class="danger" id="delete-creation" type="button">Delete attribute or category</button></div></div><div class="fields"><label class="search"><span aria-hidden="true">⌕</span>
     <input type="search" id="attribute-query" aria-label="Search attributes" placeholder="Search attributes…"></label></div><div id="groups"></div></section></div>
-    <section class="panel" role="tabpanel" id="creation-panel-3" aria-labelledby="creation-tab-3" hidden>
+    <section class="panel" ${panel(3)}>
       <div class="section-heading creations-heading"><h2>Transformations</h2>
         <div class="creation-actions"><button type="button" data-description-toggle aria-controls="reusable-form-list">Hide descriptions</button><button class="danger" id="delete-reusable-form" type="button">Delete transformation</button></div>
       </div>
@@ -1076,7 +1079,7 @@ function creations() {
         <div id="reusable-form-list"></div>
       </section>
     </section>`;
-  bindTabs(app);
+  if (!stacked) bindTabs(app);
   const search = document.querySelector("#attribute-query");
   const categoryForm = document.querySelector("#category-form");
   const attributeForm = document.querySelector("#attribute-form");
