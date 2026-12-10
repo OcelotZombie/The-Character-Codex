@@ -1031,6 +1031,30 @@ function reusableForms() {
   return [...(state.forms ?? [])].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function trackCreationCompletion(key, record) {
+  if (key !== "categories" && (key !== "attributes" || !record.category)) return;
+  const categoryId = key === "categories" ? record.id : record.category;
+  const timerKey = "character-codex-category-start:" + categoryId;
+  let started;
+  try {
+    if (key === "categories") {
+      sessionStorage.setItem(timerKey, String(Date.now()));
+      return;
+    }
+    started = sessionStorage.getItem(timerKey);
+    if (started === null) return;
+    sessionStorage.removeItem(timerKey);
+  } catch {
+    return;
+  }
+
+  const elapsed = Math.max(0, Date.now() - Number(started));
+  if (!Number.isFinite(elapsed) || typeof window.clarity !== "function") return;
+  const bucket = elapsed < 10_000 ? "0-10s" : elapsed < 30_000 ? "10-30s" : elapsed < 60_000 ? "30-60s" : "60s+";
+  window.clarity("set", "time_to_complete", bucket);
+  window.clarity("event", "completed");
+}
+
 function creations() {
   const stacked = document.documentElement.dataset.creationsVariant === "B";
   const panel = index => stacked ? "" :
@@ -1159,6 +1183,7 @@ function creations() {
         return;
       }
       if (await save({ ...state, [key]: [...(state[key] ?? []), record] })) {
+        trackCreationCompletion(key, record);
         form.reset();
         refresh();
         report(created);
