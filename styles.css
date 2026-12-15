@@ -128,7 +128,7 @@ button:disabled { opacity: .7; cursor: wait }
 .creations-heading { justify-content: space-between }
 #delete-creation:disabled, #delete-race:disabled { cursor: default }
 .race-list { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none }
-.character-details > label { align-content: start }
+.character-details > label, #entry-identity > label { align-content: start }
 .race-picker summary, .character-details [name="age"] { block-size: 2.875rem }
 #race-help { font-weight: 400 }
 
@@ -273,3 +273,30 @@ button:disabled { opacity: .7; cursor: wait }
 
 #reusable-form-list { margin-top: 1rem }
 #reusable-form-list p { white-space: pre-wrap }
+
+/* Your First Entry */
+#entry-identity, .fields > .entry-tip { grid-column: 1 / -1 }
+#entry-identity { margin: 0 }
+.entry-checklist { font-size: 1.075rem }
+.entry-checklist ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .85rem 1.25rem;
+  list-style: none;
+  padding: 0;
+  margin-bottom: 0;
+}
+.entry-checklist li { padding-left: 1.35em; text-indent: -1.35em; text-wrap: pretty }
+@media (max-width: 64rem) {
+  .entry-checklist ul { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 44rem) {
+  .entry-checklist ul { grid-template-columns: 1fr }
+}
+.entry-shade { position: fixed; inset: 0; z-index: 4; background: rgb(27 15 37 / 24%); pointer-events: none }
+.entry-spotlight, .entry-tip { position: relative; z-index: 5; background: var(--surface); color: var(--ink) }
+.entry-spotlight { outline: 3px solid var(--gold); outline-offset: 3px; border-radius: .5rem }
+.entry-tip { scroll-margin-block-start: 1rem; border-color: var(--gold) }
+.entry-tip h2, .entry-exercise h2 { margin-top: 0 }
+.entry-tip .actions { flex-wrap: wrap }
+.entry-exercise { scroll-margin-block-start: 1rem; margin-bottom: 1rem }

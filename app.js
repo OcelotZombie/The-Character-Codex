@@ -687,6 +687,200 @@ function transformationEditor(form, draft) {
   };
 }
 
+let firstEntryDraft;
+let tutorialOffered = false;
+
+function firstEntryGuide(form, selectTab, draft, refreshOptions) {
+  const steps = [
+    ["Character identity", "Every character has a name.", "Start by documenting your character's identity. Give them a name and add any other information you know about them. You can always return to these details later.", "#entry-identity", 0],
+    ["Biography", "Give your character a story.", "Use the biography to document your character's background, personality, motivations, or lore. Write as much or as little as you'd like.", "#entry-bio", 0],
+    ["Images", "Bring your character to life.", "Upload a portrait to represent your character. You can also add reference images, artwork, or alternate appearances to their gallery.", "#entry-images", 0],
+    ["Races", "Define their origins.", "Select a race for your character or create your own through User-Creations. Custom races can be reused across multiple characters, helping you maintain consistent worldbuilding.", ".race-field", 0, "race"],
+    ["Attributes", "Make your character unique.", "Categories organize your character's attributes. Attributes can represent anything from powers and skills to personality traits, equipment, or other important details.", "#entry-attributes", 0, "attribute"],
+    ["Relationships", "Connect your character to others.", "Add a relationship to record who matters to your character. You can enter a name even if that person has no profile yet.", "#relationships-panel", 1],
+    ["Transformations", "Explore your character's other forms.", "A transformation is a change in your character’s form that can alter how they look, what they can do, or both. For example, a mage might turn into a raven to fly. Select Add transformation to describe a form yourself or choose one from User-Creations.", "#transformations-panel", 2],
+    ["Save your entry", "Save your first entry.", "Review your character and select Create character when you're ready. Only a name is required. You can edit this entry and add key events later.", "#entry-submit", 0]
+  ];
+  let step = 0;
+  let active = false;
+  const checklist = document.createElement("details");
+  checklist.className = "panel entry-checklist";
+  checklist.open = true;
+  checklist.innerHTML = '<summary>Your First Entry checklist</summary><ul></ul>';
+  form.before(checklist);
+  const tip = document.createElement("aside");
+  tip.className = "entry-tip panel";
+  tip.setAttribute("aria-label", "Your First Entry tutorial");
+  const shade = document.createElement("div");
+  shade.className = "entry-shade";
+  shade.setAttribute("aria-hidden", "true");
+  let target;
+  function updateChecklist() {
+    const hasEntry = selector => [...form.querySelectorAll(selector)].some(row =>
+      row.querySelector("select")?.value || row.querySelector("input")?.value.trim());
+    const checked = [
+      form.elements.name.value.trim(), form.elements.bio.value.trim(), draft.image || draft.gallery.length,
+      form.querySelector('[name="race"]:checked'), form.querySelector('[name="attribute"]:checked'),
+      hasEntry("#relationship-list fieldset"), hasEntry("#transformation-list fieldset"), false
+    ];
+    checklist.querySelector("ul").innerHTML = steps.map(([name], index) =>
+      '<li>' + (checked[index] ? '✓ Done: ' : '○ To do: ') + name +
+      (index > 0 && index < steps.length - 1 ? ' (optional)' : '') + '</li>').join("");
+  }
+  function clearSpotlight() {
+    target?.classList.remove("entry-spotlight");
+    tip.remove();
+    shade.remove();
+  }
+  function stop() {
+    active = false;
+    clearSpotlight();
+    form.querySelector('[role="tab"][aria-selected="true"]').focus();
+  }
+  function showStep(scroll = true) {
+    clearSpotlight();
+    const [label, title, description, selector, tab, exercise] = steps[step];
+    selectTab(tab);
+    target = form.querySelector(selector);
+    target.classList.add("entry-spotlight");
+    form.prepend(shade);
+    tip.innerHTML = `<p class="eyebrow">Your First Entry · Step ${step + 1} of ${steps.length} · ${label}</p>
+      <h2 tabindex="-1">${title}</h2><p>${description}</p>
+      <div class="actions">
+        <button type="button" data-entry-action="back"${step === 0 ? " disabled" : ""}>Back</button>
+        <button type="button" class="primary" data-entry-action="next">${step === steps.length - 1 ? "Finish guide" : "Next"}</button>
+        ${exercise ? `<button type="button" data-entry-action="walkthrough">Walk me through creating ${exercise === "race" ? "a race" : "an attribute"}</button>` : ""}
+        <button type="button" data-entry-action="skip">Skip Tutorial</button>
+      </div>`;
+    target.before(tip);
+    if (scroll) {
+      tip.querySelector("h2").focus({ preventScroll: true });
+      tip.scrollIntoView({ block: "start" });
+    }
+  }
+  tip.addEventListener("click", event => {
+    const action = event.target.closest("[data-entry-action]")?.dataset.entryAction;
+    if (action === "skip" || (action === "next" && step === steps.length - 1)) {
+      stop();
+      if (action === "next") form.querySelector("#entry-submit button").focus();
+    } else if (action === "walkthrough") {
+      firstEntryDraft.exercise = { kind: steps[step][5], stage: "create" };
+      changeRoute("#creations");
+    } else if (action === "back" || action === "next") {
+      step += action === "back" ? -1 : 1;
+      showStep();
+    }
+  });
+  form.querySelector(".editor-tabs").addEventListener("click", () => {
+    if (active) {
+      clearSpotlight();
+      const resume = document.createElement("button");
+      resume.type = "button";
+      resume.textContent = "Resume tutorial";
+      resume.addEventListener("click", () => showStep());
+      tip.replaceChildren(resume);
+      form.querySelector(".editor-tabs").after(tip);
+    }
+  });
+  form.addEventListener("input", updateChecklist);
+  form.addEventListener("change", updateChecklist);
+  form.addEventListener("click", () => queueMicrotask(updateChecklist));
+  form.addEventListener("entry-media-change", updateChecklist);
+  form.addEventListener("invalid", () => {
+    if (active) {
+      const invalidTab = form.querySelector('[role="tab"][aria-selected="true"]');
+      const panel = invalidTab?.getAttribute("aria-controls");
+      step = Math.max(0, steps.findIndex(item => item[3] === "#" + panel));
+      showStep(false);
+    }
+  }, true);
+  updateChecklist();
+
+  let seen = false;
+  try { seen = !newUserPreview && localStorage.getItem("character-codex-first-entry") === "seen"; } catch {}
+  firstEntryDraft = {
+    form, nodes: [...app.childNodes], exercise: null,
+    resume() {
+      refreshOptions();
+      const exercise = this.exercise;
+      this.exercise = null;
+      if (exercise?.value) {
+        const field = exercise.kind === "race" ? "race" : "attribute";
+        const option = [...form.querySelectorAll('[name="' + field + '"]')].find(input => input.value === exercise.value);
+        if (option) {
+          if (field === "race") form.querySelector(".race-picker").open = true;
+          option.closest("details").open = true;
+        }
+      }
+      updateChecklist();
+      if (active) requestAnimationFrame(() => {
+        if (form.isConnected) showStep();
+      });
+    }
+  };
+  if (seen || tutorialOffered) return;
+  tutorialOffered = true;
+  if (!newUserPreview) {
+    try { localStorage.setItem("character-codex-first-entry", "seen"); } catch {}
+  }
+  const welcome = document.createElement("dialog");
+  welcome.setAttribute("aria-labelledby", "first-entry-title");
+  welcome.innerHTML = `<form method="dialog">
+    <h2 id="first-entry-title">Your First Entry</h2>
+    <p><em>Every character has a story. Let's document yours.</em></p>
+    <p>Learn how to create and customize your first character in The Character Codex. You can skip any step and return to your character whenever you want.</p>
+    <div class="actions"><button class="primary" value="start">Start Tutorial</button><button value="skip">Skip Tutorial</button></div>
+  </form>`;
+  welcome.addEventListener("close", () => {
+    welcome.remove();
+    if (welcome.returnValue === "start") {
+      active = true;
+      if (form.isConnected) showStep();
+    } else if (form.isConnected) stop();
+  }, { once: true });
+  app.append(welcome);
+  welcome.showModal();
+}
+
+function creationWalkthrough() {
+  const exercise = firstEntryDraft?.exercise;
+  if (!firstEntryDraft) return;
+  app.querySelector(".entry-exercise")?.remove();
+  if (!exercise) {
+    const back = document.createElement("a");
+    back.className = "button entry-exercise";
+    back.href = "#new";
+    back.textContent = "Return to character editor";
+    app.querySelector(".page-heading").after(back);
+    return;
+  }
+  const kind = exercise.kind;
+  const complete = exercise.stage === "return";
+  const category = kind === "attribute" && exercise.stage === "create";
+  const target = app.querySelector(complete ? ".page-heading" :
+    kind === "race" ? "#race-form" : category ? "#category-form" : "#attribute-form");
+  const pane = target.closest('[role="tabpanel"]');
+  if (pane) document.getElementById(pane.getAttribute("aria-labelledby")).click();
+  const instruction = complete ?
+    (kind === "race" ? "Return to the editor and check your new race in the Races dropdown." : "Return to the editor and check your new attribute under its category.") :
+    kind === "race" ? "Enter a race name and select Create race. You can add a description if you like." :
+    category ? "Give your category a name and select Create category." :
+    "Name your attribute, keep your new category selected, and select Create attribute.";
+  const note = document.createElement("aside");
+  note.className = "entry-exercise panel";
+  note.innerHTML = `<h2 tabindex="-1">Your First Entry</h2><p>${instruction}</p><a class="button" href="#new">Return to character editor</a>`;
+  target.before(note);
+  const choice = target.querySelector('select[name="category"]');
+  if (choice && exercise.categoryId) choice.value = exercise.categoryId;
+  requestAnimationFrame(() => {
+    if (!note.isConnected) return;
+    if (note.getClientRects().length) {
+      note.querySelector("h2").focus({ preventScroll: true });
+      note.scrollIntoView({ block: "start" });
+    }
+  });
+}
+
 function editor(existing) {
   const draft = existing ? structuredClone(existing) : {
     id: uid(), name: "", aliases: [], races: [], age: "", birthday: "", bio: "", image: "", gallery: [], events: [], attributes: []
@@ -696,13 +890,24 @@ function editor(existing) {
   const submitText = existing ? "Save character" : "Create character";
   const worlds = archiveWorlds();
   const assignedRaces = characterRaces(draft);
-  const availableRaces = [...new Set([...raceNames(), ...assignedRaces])].sort((a, b) => a.localeCompare(b));
-  const categoryIds = new Set(state.categories.map(category => category.id));
-  const attributeGroups = [...state.categories, { id: "", name: "Uncategorized" }].map(category => ({
-    name: category.name,
-    items: state.attributes.filter(attribute => (categoryIds.has(attribute.category) ? attribute.category : "") === category.id)
-      .sort((a, b) => a.name.localeCompare(b.name))
-  })).filter(group => group.items.length);
+  function raceOptions(selected) {
+    const names = [...new Set([...raceNames(), ...selected])].sort((a, b) => a.localeCompare(b));
+    return names.length ? names.map(name =>
+      `<label><input type="checkbox" name="race" value="${e(name)}"${selected.includes(name) ? " checked" : ""}> ${e(name)}</label>`).join("") :
+      '<p class="muted">No races created yet.</p>';
+  }
+  function attributeOptions(selected) {
+    const categoryIds = new Set(state.categories.map(category => category.id));
+    const attributeGroups = [...state.categories, { id: "", name: "Uncategorized" }].map(category => ({
+      name: category.name,
+      items: state.attributes.filter(attribute => (categoryIds.has(attribute.category) ? attribute.category : "") === category.id)
+        .sort((a, b) => a.name.localeCompare(b.name))
+    })).filter(group => group.items.length);
+    return attributeGroups.length ? attributeGroups.map(group => `<details class="editor-attribute-group event" open>
+        <summary>${e(group.name)}</summary>
+        ${group.items.map(a => `<label class="attribute-option"><input type="checkbox" name="attribute" value="${e(a.id)}"${selected.includes(a.id) ? " checked" : ""}> <span>${e(a.name)}</span></label>`).join("")}
+      </details>`).join("") : empty("Create attributes in User-Creations to attach them here.");
+  }
   const input = (label, name, extra = "") => `<label>${label}<input name="${name}" value="${e(draft[name])}" ${extra}></label>`;
   app.innerHTML = pageTitle(existing ? "Edit character" : "New character", existing ? "Back to profile" : "Back to characters", back) +
     `<form id="editor">
@@ -711,30 +916,26 @@ function editor(existing) {
       <button type="button" role="tab" id="relationships-tab" aria-selected="false" aria-controls="relationships-panel" tabindex="-1">Relationships</button>
       <button type="button" role="tab" id="transformations-tab" aria-selected="false" aria-controls="transformations-panel" tabindex="-1">Transformations</button>
     </div><div role="tabpanel" id="details-panel" aria-labelledby="details-tab"><section class="panel"><h2>Character details</h2><div class="fields character-details">
-      ${input("Name", "name", 'required maxlength="100"')}<label>Aliases<textarea name="aliases" rows="3" aria-describedby="alias-help">${e(characterAliases(draft).join("\n"))}</textarea>
+      <div class="fields full" id="entry-identity">${input("Name", "name", 'required maxlength="100"')}<label>Aliases<textarea name="aliases" rows="3" aria-describedby="alias-help">${e(characterAliases(draft).join("\n"))}</textarea>
       <small id="alias-help">Enter one alias per line. Up to 20 aliases, 100 characters each.</small></label>
+      ${input("Age", "age", 'maxlength="100"')}
+      ${input("Birthday", "birthday", 'placeholder="Date or in-world calendar" maxlength="80"')}</div>
       <div class="race-field"><span class="race-label" id="race-label">Races</span>
         <details class="race-picker">
           <summary aria-labelledby="race-label race-selection"><span id="race-selection">${e(assignedRaces.join(", ") || "Unspecified")}</span></summary>
-          <div role="group" aria-labelledby="race-label">${availableRaces.length ? availableRaces.map(name =>
-            `<label><input type="checkbox" name="race" value="${e(name)}"${assignedRaces.includes(name) ? " checked" : ""}> ${e(name)}</label>`).join("") :
-            '<p class="muted">No races created yet.</p>'}</div>
+          <div role="group" aria-labelledby="race-label">${raceOptions(assignedRaces)}</div>
         </details>
-        <small id="race-help">Add race options in User-Creations.</small></div>${input("Age", "age", 'maxlength="100"')}
-      ${input("Birthday", "birthday", 'placeholder="Date or in-world calendar" maxlength="80"')}
+        <small id="race-help">Add race options in User-Creations.</small></div>
       <label>Timeline/World<select name="worldId"><option value="">Unassigned</option>${worldOptions(worlds)}</select>
         ${worlds.length ? "" : "<small>Add timelines/worlds in User-Creations.</small>"}</label>
-      <label class="full">Biography<textarea name="bio" rows="6" maxlength="40000">${e(draft.bio)}</textarea></label></div></section>
-    <section class="panel"><h2>Images</h2><div class="fields">
+      <label class="full" id="entry-bio">Biography<textarea name="bio" rows="6" maxlength="40000">${e(draft.bio)}</textarea></label></div></section>
+    <section class="panel" id="entry-images"><h2>Images</h2><div class="fields">
       <label>Character portrait<input type="file" id="portrait-file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
       <label>Gallery photos<input type="file" id="gallery-files" multiple accept="image/jpeg,image/png,image/webp,image/gif"></label></div>
       <div id="media"></div></section>
     <section class="panel"><h2>Key events</h2><div id="event-list"></div><button type="button" id="add-event">＋ Add event</button></section>
-    <section class="panel"><h2>Custom attributes</h2>
-      ${attributeGroups.length ? attributeGroups.map(group => `<details class="editor-attribute-group event" open>
-        <summary>${e(group.name)}</summary>
-        ${group.items.map(a => `<label class="attribute-option"><input type="checkbox" name="attribute" value="${e(a.id)}"${draft.attributes.includes(a.id) ? " checked" : ""}> <span>${e(a.name)}</span></label>`).join("")}
-      </details>`).join("") : empty("Create attributes in User-Creations to attach them here.")}</section>
+    <section class="panel" id="entry-attributes"><h2>Custom attributes</h2>
+      <div id="entry-attribute-options">${attributeOptions(draft.attributes)}</div></section>
     </div><section class="panel" role="tabpanel" id="relationships-panel" aria-labelledby="relationships-tab" hidden>
       <h2>Relationships</h2><div id="relationship-list" class="editor-card-grid"></div>
       <div class="actions"><button type="button" id="add-relationship">＋ Add relationship</button></div>
@@ -743,10 +944,11 @@ function editor(existing) {
       <h2>Transformations</h2><div id="transformation-list" class="editor-card-grid"></div>
       <div class="actions"><button type="button" id="add-transformation">＋ Add transformation</button></div>
     </section>
-    <div class="actions"><button class="primary" type="submit">${submitText}</button><a class="button" href="${back}">${existing ? "Cancel edit" : "Return to characters"}</a></div></form>`;
+    <div class="actions" id="entry-submit"><button class="primary" type="submit">${submitText}</button><a class="button" href="${back}">${existing ? "Cancel edit" : "Return to characters"}</a></div></form>`;
   const form = document.querySelector("#editor");
   form.elements.worldId.value = worlds.some(world => world.id === draft.worldId) ? draft.worldId : "";
-  const readRelationships = relationshipEditor(form, draft, bindTabs(form));
+  const selectTab = bindTabs(form);
+  const readRelationships = relationshipEditor(form, draft, selectTab);
   const readTransformations = transformationEditor(form, draft);
   const racePicker = form.querySelector(".race-picker");
   racePicker.addEventListener("change", () => {
@@ -759,6 +961,7 @@ function editor(existing) {
   let busy = false;
   function updateMedia() {
     media.innerHTML = photoGallery(draft, true);
+    form.dispatchEvent(new Event("entry-media-change"));
   }
   media.addEventListener("input", event => {
     const field = event.target.closest("[data-photo-caption]");
@@ -899,10 +1102,18 @@ function editor(existing) {
     draft.updated = Date.now();
     const characters = existing ? state.characters.map(c => c.id === draft.id ? draft : c) : [...state.characters, draft];
     if (await save({ ...state, characters })) {
+      if (firstEntryDraft?.form === form) firstEntryDraft = undefined;
       if (form.isConnected) changeRoute(charLink(draft.id));
       report(existing ? "Character saved." : "Character created.");
     }
   });
+  if (!existing && !state.characters.length) {
+    firstEntryGuide(form, selectTab, draft, () => {
+      const values = new FormData(form);
+      form.querySelector(".race-picker [role=group]").innerHTML = raceOptions(values.getAll("race"));
+      form.querySelector("#entry-attribute-options").innerHTML = attributeOptions(values.getAll("attribute"));
+    });
+  }
 }
 
 function chooseCreationToDelete(trigger, onDeleted, kind) {
@@ -1187,6 +1398,17 @@ function creations() {
         form.reset();
         refresh();
         report(created);
+        const exercise = firstEntryDraft?.exercise;
+        if (!form.isConnected || !exercise) return;
+        if (exercise.kind === "race" && key === "races" && exercise.stage === "create") {
+          Object.assign(exercise, { stage: "return", value: record.name });
+        } else if (exercise.kind === "attribute" && key === "categories" && exercise.stage === "create") {
+          Object.assign(exercise, { stage: "attribute", categoryId: record.id });
+        } else if (exercise.kind === "attribute" && key === "attributes" && exercise.stage === "attribute" &&
+            record.category === exercise.categoryId) {
+          Object.assign(exercise, { stage: "return", value: record.id });
+        } else return;
+        creationWalkthrough();
       }
     });
   }
@@ -1272,6 +1494,7 @@ function creations() {
   });
   search.addEventListener("input", groups);
   groups();
+  creationWalkthrough();
 }
 
 function archiveHasData(archive) {
@@ -1540,6 +1763,9 @@ function render() {
   } else if (cloudStatus === "signed-out" || cloudStatus === "error") {
     app.innerHTML = `<h1>${cloudStatus === "signed-out" ? "Sign in to The Character Codex" : "Cloud archive unavailable"}</h1>
       <p>${cloudStatus === "signed-out" ? '<a class="button" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a>' : "Reload the page to try again."}</p>`;
+  } else if (route === "new" && firstEntryDraft) {
+    app.append(...firstEntryDraft.nodes);
+    firstEntryDraft.resume();
   } else if (route === "new") editor();
   else if (route === "edit" && character) editor(character);
   else if (route === "character" && character) profile(character);
